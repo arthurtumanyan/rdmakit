@@ -93,7 +93,7 @@ Statements about other systems reflect their public documentation at the time of
 | Persistence | snapshots, append-only log (fsync always, everysec or no), warm restart | warm restart | RDB, AOF | snapshots |
 | Replication, cluster | asynchronous replication over TCP or RDMA with partial resynchronization; automatic failover by monitors (`akv_sentinel`, Redis Sentinel protocol) or manual; Redis Cluster protocol with live resharding (`akv_reshard`, `ASK`, `MIGRATE`) | no (client-side hashing) | yes | replication, cluster mode |
 | Hash index | grows from a small size | grows | grows | grows |
-| Source size | about 10,200 lines (engine, server, protocols, persistence, access control, client) | large | large | large |
+| Source size | about 13,900 lines (engine, server, protocols, persistence, replication, cluster, access control, client) | large | large | large |
 | Production use | not recommended | widely deployed | widely deployed | deployed |
 
 ### rdmaduct and RDMA communication frameworks
