@@ -52,6 +52,10 @@ struct repl {
     akvd *d;
     repl_backlog *b;
     pthread_mutex_t m;
+    /* Held by repl_follow() while it stops and starts the link thread: two changes of the primary at once
+     * (REPLICAOF on two workers) would otherwise both join the old thread, and one could clear the stop
+     * flag of the thread the other then waits for, forever. */
+    pthread_mutex_t follow;
     struct feed *feeds;
     uint64_t next_feed;
     /* replica side */
@@ -521,6 +525,7 @@ struct repl *repl_create(akvd *d, size_t backlog) {
         return NULL;
     }
     pthread_mutex_init(&r->m, NULL);
+    pthread_mutex_init(&r->follow, NULL);
     return r;
 }
 
@@ -537,7 +542,7 @@ static void stop_link(struct repl *r) {
     }
 }
 
-int repl_follow(struct repl *r, const char *host, const char *port) {
+static int follow(struct repl *r, const char *host, const char *port) {
     akvd *d = r->d;
     pthread_mutex_lock(&r->m);
     if (host == NULL) {
@@ -584,6 +589,13 @@ int repl_follow(struct repl *r, const char *host, const char *port) {
     return rc;
 }
 
+int repl_follow(struct repl *r, const char *host, const char *port) {
+    pthread_mutex_lock(&r->follow);
+    int rc = follow(r, host, port);
+    pthread_mutex_unlock(&r->follow);
+    return rc;
+}
+
 int repl_is_replica(struct repl *r) {
     return r != NULL && __atomic_load_n(&r->replica, __ATOMIC_RELAXED);
 }
@@ -607,6 +619,7 @@ void repl_destroy(struct repl *r) {
     duct_ctx_destroy(r->ctx);
     repl_backlog_destroy(r->b);
     pthread_mutex_destroy(&r->m);
+    pthread_mutex_destroy(&r->follow);
     free(r);
 }
 

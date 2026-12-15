@@ -244,7 +244,8 @@ repl_backlog *repl_backlog_of(struct repl *r);
 /* Starts a feed thread that owns ep (the request of AKVP_REPLSYNC in req). Returns 0 or a negative error. */
 int repl_feed_start(struct repl *r, duct_ep *ep, const uint8_t *req, size_t len);
 
-/* Follows the primary host:port, or (host == NULL) stops following and becomes a primary. */
+/* Follows the primary host:port, or (host == NULL) stops following and becomes a primary. Thread-safe:
+ * concurrent calls are serialized. */
 int repl_follow(struct repl *r, const char *host, const char *port);
 
 int repl_is_replica(struct repl *r);

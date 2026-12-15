@@ -17,6 +17,7 @@
  *     is sent by count and by size, and server responses are batched, limited by send space and queued
  *   - REPLICAOF on one connection while another runs commands: every command answered (no data race on
  *     the replica state under ThreadSanitizer)
+ *   - REPLICAOF sent from two connections at once: every command answered, the server still stops
  */
 #include <errno.h>
 #include <netinet/in.h>
@@ -884,6 +885,75 @@ static void test_pool_failover(void) {
     akvd_stop(replica);
 }
 
+struct follower {
+    int port;
+    char primary[16];
+    int bad;
+};
+
+static void *follower_main(void *arg) {
+    struct follower *f = arg;
+    int fd = tcp_connect(f->port);
+    if (fd < 0) {
+        f->bad++;
+        return NULL;
+    }
+    char req[96];
+    int n = snprintf(req, sizeof(req), "*3\r\n$9\r\nREPLICAOF\r\n$9\r\n127.0.0.1\r\n$%zu\r\n%s\r\n",
+                     strlen(f->primary), f->primary);
+    for (int i = 0; i < 20; i++) {
+        char got[5];
+        if (send_all(fd, req, (size_t)n) != 0 || recv_all(fd, got, sizeof(got)) != 0 ||
+            memcmp(got, "+OK\r\n", sizeof(got)) != 0) {
+            f->bad++;
+            break;
+        }
+    }
+    close(fd);
+    return NULL;
+}
+
+/*
+ * REPLICAOF from two connections at once, as several monitors send it after a failover: every command
+ * stops the link thread before starting the next one, each is answered, and the server stops. The primary
+ * is a closed port, so the link thread stays in its reconnect loop.
+ */
+static void test_concurrent_replicaof(void) {
+    akvd_config cfg;
+    base_config(&cfg);
+    cfg.memcached_port = NULL;
+    int err;
+    akvd *d = akvd_start(&cfg, &err);
+    EXPECT(d != NULL, "server: %d", err);
+    if (d == NULL) {
+        return;
+    }
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(0x7f000001)};
+    socklen_t sl = sizeof(sa);
+    EXPECT(ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof(sa)) == 0 &&
+               getsockname(ls, (struct sockaddr *)&sa, &sl) == 0,
+           "a port without a listener");
+    close(ls);
+    struct follower f[2];
+    pthread_t th[2];
+    for (int i = 0; i < 2; i++) {
+        f[i] = (struct follower){.port = akvd_resp_port(d)};
+        snprintf(f[i].primary, sizeof(f[i].primary), "%d", ntohs(sa.sin_port));
+        pthread_create(&th[i], NULL, follower_main, &f[i]);
+    }
+    for (int i = 0; i < 2; i++) {
+        pthread_join(th[i], NULL);
+    }
+    EXPECT(f[0].bad == 0 && f[1].bad == 0, "concurrent REPLICAOF: a command was not answered");
+    if (f[0].bad != 0 || f[1].bad != 0) {
+        /* a worker is blocked for good, so akvd_stop() would not return */
+        fprintf(stderr, "%d failure(s)\n", failures);
+        exit(1);
+    }
+    akvd_stop(d);
+}
+
 struct role_switch {
     int port;
     char primary[16];
@@ -1123,6 +1193,7 @@ int main(void) {
     test_pool();
     test_pool_failover();
     test_replicaof_during_commands();
+    test_concurrent_replicaof();
 #ifdef AKV_HAVE_TLS
     test_tls();
     test_native_tls();
