@@ -159,7 +159,9 @@ static void test_async(const pace_driver *d, const char *port) {
             EXPECT(0, "%s: reply parser failed at %d", d->name, got);
             bad = 1;
         }
-        if (got < N && ad->arm(c) == 0) {
+        /* Wait only when no request can be submitted: a free window slot is filled on the next pass. */
+        int can_submit = sent < N && (unsigned)(sent - got) < limit;
+        if (got < N && !can_submit && ad->arm(c) == 0) {
             struct epoll_event e;
             epoll_wait(epfd, &e, 1, 2000);
         }
