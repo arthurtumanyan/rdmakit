@@ -28,7 +28,9 @@ involvement removes, and it is why the next measurement needs RDMA hardware; Sof
 
 ## Next steps
 
-1. Repeat the benchmark suite on RDMA hardware (ConnectX class), with the `performance` governor, on two hosts.
+1. Repeat the benchmark suite on RDMA hardware (ConnectX class), with the `performance` governor, on two hosts
+   ([`benchmarks/HARDWARE.md`](../benchmarks/HARDWARE.md)), and compare with a KV-cache system such as Mooncake Store
+   on the same hosts.
 2. Worker-per-core serving model for `arenakvd` with polling completion queues.
 3. Zero-copy GET (send from the registered arena) and a one-sided GET path with checksummed buckets, measured against
    the RPC path.

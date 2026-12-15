@@ -564,7 +564,8 @@ Differences are stated only for means or, where noted, for non-overlapping repet
 - The kernel-mode part is the cost that RDMA hardware is designed to remove from the request path: the NIC places
   messages in registered user memory, and a polling server receives them without a system call. This run cannot show
   that effect. Soft-RoCE implements RDMA inside the kernel on the same CPUs, so its rows include that kernel work as
-  well [C6]. A measurement on RDMA hardware is listed in [`docs/ROADMAP.md`](../docs/ROADMAP.md).
+  well [C6]. A measurement on RDMA hardware is listed in [`docs/ROADMAP.md`](../docs/ROADMAP.md); the procedure is in
+  [`HARDWARE.md`](HARDWARE.md).
 
 **KV-cache workload, by configured capacity (one server CPU, 8 connections)**
 

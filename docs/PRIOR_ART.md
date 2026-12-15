@@ -85,7 +85,7 @@ cluster-aware clients, or the memcached binary protocol.
 | Dragonfly | multi-threaded, shared-nothing Redis-protocol server | Redis compatibility with better multi-core scaling is needed |
 | Segcache (Pelikan), CacheLib | research and production caches with log- or segment-structured storage | the techniques of those designs are needed in a maintained library (Segcache: NSDI 2021; CacheLib: OSDI 2020) |
 | RAMCloud, MICA | research systems that introduced log-structured memory and partitioned hash tables (FAST 2014, NSDI 2014) | the original designs and papers are of interest |
-| Mooncake Store, LMCache and similar | KV-cache storage integrated with inference serving engines | connectors to a serving engine are required |
+| Mooncake Store and Transfer Engine, LMCache, InfiniStore, NVIDIA NIXL | KV-cache storage and transfer integrated with inference serving engines, including GPU memory | connectors to a serving engine or transfers of GPU memory are required |
 
 What `arenakv` provides: a small cache (about 10,200 lines including the server, three protocols, persistence, access control and the
 client) that combines a log-structured arena, a growing bucketed hash index whose tags are compared with vector
