@@ -15,6 +15,8 @@
  *     failover of a pool entry with a primary and a replica (reads from the replica, promotion, reconnect)
  *   - native batching: a window of 100 requests with values of 1 to 40,000 bytes, so that client staging
  *     is sent by count and by size, and server responses are batched, limited by send space and queued
+ *   - REPLICAOF on one connection while another runs commands: every command answered (no data race on
+ *     the replica state under ThreadSanitizer)
  */
 #include <errno.h>
 #include <netinet/in.h>
@@ -882,6 +884,80 @@ static void test_pool_failover(void) {
     akvd_stop(replica);
 }
 
+struct role_switch {
+    int port;
+    char primary[16];
+    int bad;
+};
+
+static void *role_switch_main(void *arg) {
+    struct role_switch *r = arg;
+    int fd = tcp_connect(r->port);
+    if (fd < 0) {
+        r->bad++;
+        return NULL;
+    }
+    char follow[96];
+    int n = snprintf(follow, sizeof(follow), "*3\r\n$9\r\nREPLICAOF\r\n$9\r\n127.0.0.1\r\n$%zu\r\n%s\r\n",
+                     strlen(r->primary), r->primary);
+    static const char lead[] = "*3\r\n$9\r\nREPLICAOF\r\n$2\r\nNO\r\n$3\r\nONE\r\n";
+    for (int i = 0; i < 20; i++) {
+        char got[5];
+        if (send_all(fd, follow, (size_t)n) != 0 || recv_all(fd, got, sizeof(got)) != 0 ||
+            memcmp(got, "+OK\r\n", sizeof(got)) != 0 || send_all(fd, lead, sizeof(lead) - 1) != 0 ||
+            recv_all(fd, got, sizeof(got)) != 0 || memcmp(got, "+OK\r\n", sizeof(got)) != 0) {
+            r->bad++;
+            break;
+        }
+    }
+    close(fd);
+    return NULL;
+}
+
+/*
+ * The role changes on one connection while another runs commands, each of which checks whether the
+ * server is a read-only replica. The primary is a closed port, so the link thread never connects.
+ */
+static void test_replicaof_during_commands(void) {
+    akvd_config cfg;
+    base_config(&cfg);
+    cfg.memcached_port = NULL;
+    int err;
+    akvd *d = akvd_start(&cfg, &err);
+    EXPECT(d != NULL, "server: %d", err);
+    if (d == NULL) {
+        return;
+    }
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(0x7f000001)};
+    socklen_t sl = sizeof(sa);
+    EXPECT(ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof(sa)) == 0 &&
+               getsockname(ls, (struct sockaddr *)&sa, &sl) == 0,
+           "a port without a listener");
+    close(ls);
+    struct role_switch r = {.port = akvd_resp_port(d)};
+    snprintf(r.primary, sizeof(r.primary), "%d", ntohs(sa.sin_port));
+    pthread_t th;
+    pthread_create(&th, NULL, role_switch_main, &r);
+    int fd = tcp_connect(akvd_resp_port(d));
+    EXPECT(fd >= 0, "connect");
+    static const char ping[] = "*1\r\n$4\r\nPING\r\n";
+    for (int i = 0; fd >= 0 && i < 400; i++) {
+        char got[7];
+        if (send_all(fd, ping, sizeof(ping) - 1) != 0 || recv_all(fd, got, sizeof(got)) != 0 ||
+            memcmp(got, "+PONG\r\n", sizeof(got)) != 0) {
+            EXPECT(0, "PING during REPLICAOF");
+            break;
+        }
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+    pthread_join(th, NULL);
+    EXPECT(r.bad == 0, "REPLICAOF during commands: a command was not answered");
+    akvd_stop(d);
+}
+
 #ifdef AKV_HAVE_TLS
 /*
  * Encrypted native listener and replication link: an encrypted client verified against the certificate, an
@@ -1046,6 +1122,7 @@ int main(void) {
     test_native_auth();
     test_pool();
     test_pool_failover();
+    test_replicaof_during_commands();
 #ifdef AKV_HAVE_TLS
     test_tls();
     test_native_tls();

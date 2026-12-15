@@ -57,7 +57,7 @@ struct repl {
     /* replica side */
     char host[256];
     char port[16];
-    int replica;       /* following a primary */
+    int replica;       /* following a primary; written under m, read without it by repl_is_replica() */
     atomic_int stop;   /* the link thread must end */
     atomic_int linked; /* the link is up and the copy (if any) is complete */
     atomic_llong last_io;
@@ -546,7 +546,7 @@ int repl_follow(struct repl *r, const char *host, const char *port) {
         stop_link(r);
         pthread_mutex_lock(&r->m);
         if (was) {
-            r->replica = 0;
+            __atomic_store_n(&r->replica, 0, __ATOMIC_RELAXED);
             repl_backlog_promote(r->b);
             akv_set_follower(akvd_store(d), 0);
             akvd_log(d, AKVD_LOG_INFO, "replication: now a primary (REPLICAOF NO ONE)");
@@ -574,7 +574,7 @@ int repl_follow(struct repl *r, const char *host, const char *port) {
         }
     }
     if (rc == 0) {
-        r->replica = 1;
+        __atomic_store_n(&r->replica, 1, __ATOMIC_RELAXED);
         akv_set_follower(akvd_store(d), 1);
         rc = pthread_create(&r->link, NULL, link_main, r) == 0 ? 0 : -EAGAIN;
         r->link_started = rc == 0;
