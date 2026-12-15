@@ -298,11 +298,16 @@ def main():
                 except Exception:
                     pass
         for n in nodes:
+            if n.proc is None or n.proc.poll() is not None:
+                continue
+            n.proc.send_signal(signal.SIGCONT)
             try:
-                n.proc.send_signal(signal.SIGCONT) if n.proc is not None and n.proc.poll() is None else None
                 n.stop()
-            except Exception:
-                pass
+            except subprocess.TimeoutExpired:
+                # A server that ignores SIGTERM would otherwise outlive the suite.
+                n.proc.kill()
+                n.proc.wait()
+                check("%s stops on SIGTERM" % n.name, False, "killed after 30 s")
         races = [i for i in range(3) if os.path.exists(os.path.join(workdir, "sentinel%d.log" % i)) and
                  "ThreadSanitizer" in open(os.path.join(workdir, "sentinel%d.log" % i)).read()]
         check("no sanitizer report in the monitors' logs", not races, "monitors %s" % races)
