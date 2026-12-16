@@ -44,7 +44,8 @@ use an RDMA transport. `arenakv` is a cache built for that access pattern:
   model test against a reference map checks this under eviction.
 - **Transport-independent server.** The native protocol runs over [`rdmaduct`](../rdmaduct), so the same binary
   serves TCP and RDMA clients, next to standard memcached and Redis clients on the text protocols.
-- **Small enough to audit:** about 10,200 lines including the server, three protocols, persistence, access control and the client.
+- **Small enough to audit:** about 13,900 lines including the server, three protocols, persistence, replication,
+  cluster, access control and the client.
 
 memcached, Valkey and Dragonfly are mature and remain the right default for general caching. The measurements
 below show where `arenakv` is in the same range, where it is better, and where it is worse.
