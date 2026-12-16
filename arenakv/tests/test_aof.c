@@ -259,16 +259,26 @@ static void test_rewrite_under_load(void) {
         pthread_join(th[i], NULL);
     }
     /*
-     * Waits until the log is quiet: nothing pending and no rewrite running, seen twice 20 ms apart. The writer
-     * drains the last records up to 10 ms after the writers stopped, and that drain may start an automatic
-     * rewrite; closing during one leaves a third (consistent) file.
+     * One more rewrite after the writers stopped, retried while an automatic one runs, and its end awaited.
+     * Closing during a rewrite leaves a third (consistent) file. An idle log (nothing pending, no rewrite) is
+     * not enough to rule that out: the writer starts an automatic rewrite after it has written its last batch,
+     * while the pending count already reads 0. Once this rewrite has finished nothing is left to write, so no
+     * automatic rewrite follows it.
      */
+    int last = -EBUSY;
+    for (int i = 0; i < 1000 && last == -EBUSY; i++) {
+        last = aof_rewrite(a);
+        if (last == -EBUSY) {
+            sleep_ms(10);
+        }
+    }
+    EXPECT(last == 0, "rewrite after the writers stopped: %d", last);
+    started += last == 0;
     aof_info ai;
-    int quiet = 0;
-    for (int i = 0; i < 500 && quiet < 2; i++) {
+    aof_info_get(a, &ai);
+    for (int i = 0; i < 1000 && ai.rewrite_running; i++) {
+        sleep_ms(10);
         aof_info_get(a, &ai);
-        quiet = ai.pending == 0 && !ai.rewrite_running ? quiet + 1 : 0;
-        sleep_ms(20);
     }
     target = NULL;
     EXPECT(aof_close(a) == 0, "close");
