@@ -52,12 +52,16 @@ struct repl {
     akvd *d;
     repl_backlog *b;
     pthread_mutex_t m;
+    /* Held by repl_follow() while it stops and starts the link thread: two changes of the primary at once
+     * (REPLICAOF on two workers) would otherwise both join the old thread, and one could clear the stop
+     * flag of the thread the other then waits for, forever. */
+    pthread_mutex_t follow;
     struct feed *feeds;
     uint64_t next_feed;
     /* replica side */
     char host[256];
     char port[16];
-    int replica;       /* following a primary */
+    int replica;       /* following a primary; written under m, read without it by repl_is_replica() */
     atomic_int stop;   /* the link thread must end */
     atomic_int linked; /* the link is up and the copy (if any) is complete */
     atomic_llong last_io;
@@ -521,6 +525,7 @@ struct repl *repl_create(akvd *d, size_t backlog) {
         return NULL;
     }
     pthread_mutex_init(&r->m, NULL);
+    pthread_mutex_init(&r->follow, NULL);
     return r;
 }
 
@@ -537,7 +542,7 @@ static void stop_link(struct repl *r) {
     }
 }
 
-int repl_follow(struct repl *r, const char *host, const char *port) {
+static int follow(struct repl *r, const char *host, const char *port) {
     akvd *d = r->d;
     pthread_mutex_lock(&r->m);
     if (host == NULL) {
@@ -546,7 +551,7 @@ int repl_follow(struct repl *r, const char *host, const char *port) {
         stop_link(r);
         pthread_mutex_lock(&r->m);
         if (was) {
-            r->replica = 0;
+            __atomic_store_n(&r->replica, 0, __ATOMIC_RELAXED);
             repl_backlog_promote(r->b);
             akv_set_follower(akvd_store(d), 0);
             akvd_log(d, AKVD_LOG_INFO, "replication: now a primary (REPLICAOF NO ONE)");
@@ -574,13 +579,20 @@ int repl_follow(struct repl *r, const char *host, const char *port) {
         }
     }
     if (rc == 0) {
-        r->replica = 1;
+        __atomic_store_n(&r->replica, 1, __ATOMIC_RELAXED);
         akv_set_follower(akvd_store(d), 1);
         rc = pthread_create(&r->link, NULL, link_main, r) == 0 ? 0 : -EAGAIN;
         r->link_started = rc == 0;
         akvd_log(d, AKVD_LOG_INFO, "replication: following %s port %s", host, port);
     }
     pthread_mutex_unlock(&r->m);
+    return rc;
+}
+
+int repl_follow(struct repl *r, const char *host, const char *port) {
+    pthread_mutex_lock(&r->follow);
+    int rc = follow(r, host, port);
+    pthread_mutex_unlock(&r->follow);
     return rc;
 }
 
@@ -607,6 +619,7 @@ void repl_destroy(struct repl *r) {
     duct_ctx_destroy(r->ctx);
     repl_backlog_destroy(r->b);
     pthread_mutex_destroy(&r->m);
+    pthread_mutex_destroy(&r->follow);
     free(r);
 }
 
