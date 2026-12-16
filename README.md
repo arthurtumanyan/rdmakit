@@ -46,7 +46,10 @@ or a tagged statement such as [C1] disagrees with that data. Details and caveats
   system calls and the TCP stack, and more than 70% for every server measured [C28]. RDMA hardware is designed to
   take this kernel part off the request path: the NIC places messages in user memory and a polling server receives
   them without a system call. That effect is expected, not measured: no measurement on RDMA hardware exists yet, and
-  the RDMA rows here use Soft-RoCE, a software implementation inside the kernel [C6].
+  the RDMA rows here use Soft-RoCE, a software implementation inside the kernel. Soft-RoCE shares the CPUs with the
+  server and the load generator, and arenakv over Soft-RoCE has lower throughput than over TCP in all six matrix rows
+  [C6]. Those rows describe software behavior, not RDMA performance. The procedure for the measurement on RDMA
+  hardware is in [`benchmarks/HARDWARE.md`](benchmarks/HARDWARE.md).
 
 ## Why this repository exists
 
@@ -95,6 +98,16 @@ Statements about other systems reflect their public documentation at the time of
 | Hash index | grows from a small size | grows | grows | grows |
 | Source size | about 13,900 lines (engine, server, protocols, persistence, replication, cluster, access control, client) | large | large | large |
 | Production use | not recommended | widely deployed | widely deployed | deployed |
+
+### arenakv and KV-cache systems for inference serving
+
+For storing and moving the KV-cache blocks of model inference, the systems built for that purpose are the relevant
+comparison, not the general-purpose caches above: Mooncake Store with the Mooncake Transfer Engine, LMCache and its
+storage backends, InfiniStore, and transfer libraries such as NVIDIA NIXL. They integrate with inference serving
+engines and move GPU memory; arenakv does neither and works on host memory only. No measured comparison with them
+exists yet. `kvpace` replays request traces in the Mooncake trace format, and
+[`benchmarks/HARDWARE.md`](benchmarks/HARDWARE.md#8-comparison-with-kv-cache-systems) describes how such a
+comparison can be made on the same hosts.
 
 ### rdmaduct and RDMA communication frameworks
 
@@ -239,6 +252,7 @@ and clang on x86-64 and arm64, runs the TCP suites and the sanitizers, compiles 
 | users of a project | the project's README |
 | developers | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md), the architecture document of each project, [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 | people checking performance claims | [`benchmarks/README.md`](benchmarks/README.md), [`benchmarks/METHODOLOGY.md`](benchmarks/METHODOLOGY.md) |
+| people with RDMA hardware | [`benchmarks/HARDWARE.md`](benchmarks/HARDWARE.md) |
 | newcomers to RDMA | [`lab/README.md`](lab/README.md) |
 | maintainers | [`docs/ROADMAP.md`](docs/ROADMAP.md), [`SECURITY.md`](SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) |
 
@@ -249,7 +263,8 @@ and clang on x86-64 and arm64, runs the TCP suites and the sanitizers, compiles 
   text protocols, and encryption of its native protocol and replication links with `--native-tls`
   ([`SECURITY.md`](SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)). No external security review has
   taken place.
-- No measurement on RDMA hardware exists yet; see [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- No measurement on RDMA hardware exists yet; see [`docs/ROADMAP.md`](docs/ROADMAP.md) and the procedure in
+  [`benchmarks/HARDWARE.md`](benchmarks/HARDWARE.md).
 
 ## License
 
