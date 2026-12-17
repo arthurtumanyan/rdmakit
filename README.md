@@ -232,6 +232,24 @@ arenakv/build/x86_64/arenakvd --transport rdma --addr 192.0.2.10 --port 7601 --c
 kvpace/build/x86_64/kvpace --driver native --driver-opt transport=rdma --host 192.0.2.10 --port 7601 --threads 8
 ```
 
+## Run in a container
+
+The [`Dockerfile`](Dockerfile) builds arenakvd, its tools and kvpace with RDMA and TLS support on Ubuntu 24.04.
+By default the server listens with the native protocol on 7600, memcached on 11211 and RESP on 6379.
+
+```
+docker build -t rdmakit .
+docker run -d --name arenakvd -p 6379:6379 -p 11211:11211 -p 7600:7600 rdmakit
+docker run --rm --network host --entrypoint kvpace rdmakit --driver resp --port 6379 --threads 4 --duration 5
+docker stop arenakvd
+```
+
+Options after the image name replace the default ones, so the memcached and RESP listeners are off unless named
+again, for example `docker run -p 6379:6379 rdmakit --resp-port 6379 --capacity 1G`. Over RDMA the container needs
+the host's network and devices and a memory lock limit for registered memory:
+`docker run --network host --device /dev/infiniband --ulimit memlock=-1 rdmakit --transport rdma --addr 192.0.2.10`.
+RDMA inside the container has not been run on a device yet.
+
 ## Testing
 
 | Project | Suites | Also run with |
@@ -242,8 +260,8 @@ kvpace/build/x86_64/kvpace --driver native --driver-opt transport=rdma --host 19
 | kvpace | histogram error bounds, workload generators, Zipf generator, all drivers against in-process servers (synchronous and pipelined), TLS, runner timing with multiplexed connections, result merging, KV-cache workload | ASan + UBSan |
 
 All suites pass on x86-64 (gcc 13, Ubuntu 24.04), including the RDMA suites on Soft-RoCE. Continuous integration ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) builds with gcc
-and clang on x86-64 and arm64, runs the TCP suites and the sanitizers, compiles the RDMA build, and runs
-`make verify`.
+and clang on x86-64 and arm64, runs the TCP suites and the sanitizers, compiles the RDMA build, builds the container
+image and runs kvpace against it, and runs `make verify`.
 
 ## Documentation
 

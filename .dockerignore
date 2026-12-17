@@ -1,0 +1,4 @@
+.git
+**/build
+benchmarks/data
+kvpace/results

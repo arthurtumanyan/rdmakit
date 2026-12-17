@@ -90,6 +90,24 @@ jobs:
       - name: valkey-cli, valkey-benchmark, memtier_benchmark and redis-py against arenakvd
         run: make -C arenakv RDMA=0 compat
 
+  container-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build --build-arg REVISION=$(git rev-parse --short HEAD) -t rdmakit .
+      - name: kvpace in the image against arenakvd in the image, over RESP, memcached and the native protocol
+        run: |
+          docker run -d --name arenakvd -p 6379:6379 -p 11211:11211 -p 7600:7600 rdmakit
+          sleep 2
+          for d in "resp --port 6379" "memcached --port 11211" "native --driver-opt transport=tcp --port 7600"; do
+            docker run --rm --network host --entrypoint kvpace rdmakit --driver $d --keys 1000 --warmup 0 --duration 2 || exit 1
+          done
+      - name: arenakvd stops on SIGTERM with exit status 0
+        run: |
+          docker stop arenakvd
+          test "$(docker inspect arenakvd --format '{{.State.ExitCode}}')" = 0
+
   rdma-build:
     runs-on: ubuntu-24.04
     steps:
